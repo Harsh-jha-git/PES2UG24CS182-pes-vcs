@@ -200,15 +200,14 @@ int tree_from_index(ObjectID *id_out) {
     Index index;
     if (index_load(&index) != 0) return -1;
     if (index.count == 0) {
-        // Empty tree
-        Tree tree;
-        tree.count = 0;
+        // Handle empty repository state - create empty root tree
+        Tree empty_tree = { .count = 0 };
         void *data;
         size_t len;
-        tree_serialize(&tree, &data, &len);
-        object_write(OBJ_TREE, data, len, id_out);
+        if (tree_serialize(&empty_tree, &data, &len) != 0) return -1;
+        int rc = object_write(OBJ_TREE, data, len, id_out);
         free(data);
-        return 0;
+        return rc;
     }
     return write_tree_recursive(index.entries, index.count, 0, id_out);
 }
