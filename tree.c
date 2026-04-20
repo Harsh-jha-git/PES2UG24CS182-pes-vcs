@@ -92,7 +92,7 @@ int tree_serialize(const Tree *tree, void **data_out, size_t *len_out) {
     uint8_t *buffer = malloc(max_size);
     if (!buffer) return -1;
 
-    // Create a mutable copy to sort entries (Git requirement)
+    // Create a mutable copy to sort entries (Git requirement for deterministic hashing)
     Tree sorted_tree = *tree;
     qsort(sorted_tree.entries, sorted_tree.count, sizeof(TreeEntry), compare_tree_entries);
 
