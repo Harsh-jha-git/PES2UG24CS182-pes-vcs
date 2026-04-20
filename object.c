@@ -6,7 +6,8 @@
 // hash (directory sharding).
 //
 // PROVIDED functions: compute_hash, object_path, object_exists, hash_to_hex, hex_to_hash
-// TODO functions:     object_write, object_read
+// TODO functions:     object_write, object_read (IMPLEMENTED)
+// Implementation Details: atomic writes via temp file + rename, SHA-256 hashing, sharding.
 
 #include "pes.h"
 #include <stdio.h>
