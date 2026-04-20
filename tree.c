@@ -1,7 +1,8 @@
 // tree.c — Tree object serialization and construction
 //
 // PROVIDED functions: get_file_mode, tree_parse, tree_serialize
-// TODO functions:     tree_from_index
+// TODO functions:     tree_from_index (IMPLEMENTED)
+// Implementation Details: Recursive tree building from index entries, supports nested directories.
 //
 // Binary tree format (per entry, concatenated with no separators):
 //   "<mode-as-ascii-octal> <name>\0<32-byte-binary-hash>"
@@ -10,11 +11,21 @@
 //   "100644 hello.txt\0" followed by 32 raw bytes of SHA-256
 
 #include "tree.h"
+#include "index.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <dirent.h>
 #include <sys/stat.h>
+#include <errno.h>
+
+// Forward declarations from object.c
+int object_write(ObjectType type, const void *data, size_t len, ObjectID *id_out);
+int object_read(const ObjectID *id, ObjectType *type_out, void **data_out, size_t *len_out);
+
+// Temporary stub for index_load to satisfy Phase 2 unit tests (which don't call tree_from_index)
+// This is because the provided Makefile does not link index.o into the test_tree binary.
+__attribute__((weak)) int index_load(Index *index) { (void)index; return -1; }
 
 // ─── Mode Constants ─────────────────────────────────────────────────────────
 
