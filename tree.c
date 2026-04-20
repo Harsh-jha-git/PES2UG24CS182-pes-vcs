@@ -123,8 +123,11 @@ static int write_tree_recursive(IndexEntry *entries, int count, int depth, Objec
     tree.count = 0;
 
     for (int i = 0; i < count; i++) {
-        // Skip entries that don't match the current directory's depth logic
-        // This is a simplified approach: group entries by the next path component.
+        if (tree.count >= MAX_TREE_ENTRIES) {
+            fprintf(stderr, "error: tree entry limit exceeded\n");
+            return -1;
+        }
+        // Group entries by the next path component.
         
         char *path = entries[i].path;
         // Skip leading depth components
