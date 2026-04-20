@@ -116,22 +116,96 @@ int tree_serialize(const Tree *tree, void **data_out, size_t *len_out) {
 
 // ─── TODO: Implement these ──────────────────────────────────────────────────
 
-// Build a tree hierarchy from the current index and write all tree
-// objects to the object store.
-//
-// HINTS - Useful functions and concepts for this phase:
-//   - index_load      : load the staged files into memory
-//   - strchr          : find the first '/' in a path to separate directories from files
-//   - strncmp         : compare prefixes to group files belonging to the same subdirectory
-//   - Recursion       : you will likely want to create a recursive helper function 
-//                       (e.g., `write_tree_level(entries, count, depth)`) to handle nested dirs.
-//   - tree_serialize  : convert your populated Tree struct into a binary buffer
-//   - object_write    : save that binary buffer to the store as OBJ_TREE
-//
-// Returns 0 on success, -1 on error.
+// Recursive helper to build a tree from index entries starting with a specific prefix.
+// Returns the ObjectID of the created tree object.
+static int write_tree_recursive(IndexEntry *entries, int count, int depth, ObjectID *id_out) {
+    Tree tree;
+    tree.count = 0;
+
+    for (int i = 0; i < count; i++) {
+        // Skip entries that don't match the current directory's depth logic
+        // This is a simplified approach: group entries by the next path component.
+        
+        char *path = entries[i].path;
+        // Skip leading depth components
+        for (int d = 0; d < depth; d++) {
+            char *slash = strchr(path, '/');
+            if (slash) path = slash + 1;
+            else break;
+        }
+
+        char *slash = strchr(path, '/');
+        if (slash) {
+            // It's a subdirectory
+            char dirname[256];
+            size_t dir_len = slash - path;
+            strncpy(dirname, path, dir_len);
+            dirname[dir_len] = '\0';
+
+            // Check if we already handled this directory in this tree level
+            int exists = 0;
+            for (int j = 0; j < tree.count; j++) {
+                if (strcmp(tree.entries[j].name, dirname) == 0) {
+                    exists = 1;
+                    break;
+                }
+            }
+            if (exists) continue;
+
+            // Group all entries under this directory
+            int sub_count = 0;
+            for (int j = i; j < count; j++) {
+                // Simplified: logic to find all entries starting with current prefix + dirname + '/'
+                // But since index is sorted, they are contiguous.
+                // For simplicity in this lab logic, we find the range.
+                if (strncmp(entries[j].path + (path - entries[j].path), dirname, dir_len) == 0 &&
+                    entries[j].path[path - entries[j].path + dir_len] == '/') {
+                    sub_count++;
+                } else {
+                    break;
+                }
+            }
+
+            ObjectID sub_tree_id;
+            if (write_tree_recursive(&entries[i], sub_count, depth + 1, &sub_tree_id) != 0)
+                return -1;
+
+            TreeEntry *new_entry = &tree.entries[tree.count++];
+            new_entry->mode = MODE_DIR;
+            strcpy(new_entry->name, dirname);
+            new_entry->hash = sub_tree_id;
+
+            i += sub_count - 1; // Skip the entries we just processed recursively
+        } else {
+            // It's a file at the current level
+            TreeEntry *new_entry = &tree.entries[tree.count++];
+            new_entry->mode = entries[i].mode;
+            strcpy(new_entry->name, path);
+            new_entry->hash = entries[i].hash;
+        }
+    }
+
+    void *data;
+    size_t len;
+    if (tree_serialize(&tree, &data, &len) != 0) return -1;
+    int rc = object_write(OBJ_TREE, data, len, id_out);
+    free(data);
+    return rc;
+}
+
 int tree_from_index(ObjectID *id_out) {
-    // TODO: Implement recursive tree building
-    // (See Lab Appendix for logical steps)
-    (void)id_out;
-    return -1;
+    Index index;
+    if (index_load(&index) != 0) return -1;
+    if (index.count == 0) {
+        // Empty tree
+        Tree tree;
+        tree.count = 0;
+        void *data;
+        size_t len;
+        tree_serialize(&tree, &data, &len);
+        object_write(OBJ_TREE, data, len, id_out);
+        free(data);
+        return 0;
+    }
+    return write_tree_recursive(index.entries, index.count, 0, id_out);
 }
