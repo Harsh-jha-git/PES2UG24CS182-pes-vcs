@@ -197,14 +197,21 @@ int object_read(const ObjectID *id, ObjectType *type_out, void **data_out, size_
     object_path(id, path, sizeof(path));
 
     FILE *f = fopen(path, "rb");
-    if (!f) return -1;
+    if (!f) {
+        perror("fopen");
+        return -1;
+    }
 
-    fseek(f, 0, SEEK_END);
+    if (fseek(f, 0, SEEK_END) != 0) {
+        fclose(f);
+        return -1;
+    }
     size_t file_len = ftell(f);
-    fseek(f, 0, SEEK_SET);
+    rewind(f);
 
     uint8_t *buffer = malloc(file_len);
     if (!buffer) {
+        perror("malloc");
         fclose(f);
         return -1;
     }
