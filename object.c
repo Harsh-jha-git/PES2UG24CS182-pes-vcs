@@ -103,11 +103,16 @@ int object_write(ObjectType type, const void *data, size_t len, ObjectID *id_out
         default: return -1;
     }
 
-    int header_len = sprintf(header, "%s %zu", type_str, len) + 1; // +1 for null terminator
+    // Build the full object: header ("type size\0") + data
+    int header_len = sprintf(header, "%s %zu", type_str, len) + 1; 
+    if (header_len <= 0) return -1;
 
     size_t full_len = header_len + len;
     uint8_t *full_obj = malloc(full_len);
-    if (!full_obj) return -1;
+    if (!full_obj) {
+        perror("malloc");
+        return -1;
+    }
 
     memcpy(full_obj, header, header_len);
     memcpy(full_obj + header_len, data, len);
