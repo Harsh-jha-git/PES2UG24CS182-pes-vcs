@@ -15,6 +15,7 @@
 #include <sys/stat.h>
 #include <fcntl.h>
 #include <unistd.h>
+#include <errno.h>
 #include <openssl/evp.h>
 
 // ─── PROVIDED ────────────────────────────────────────────────────────────────
@@ -132,9 +133,16 @@ int object_write(ObjectType type, const void *data, size_t len, ObjectID *id_out
     char *last_slash = strrchr(shard_dir, '/');
     if (last_slash) *last_slash = '\0';
 
-    mkdir(PES_DIR, 0755); // Ensure .pes exists
-    mkdir(OBJECTS_DIR, 0755); // Ensure .pes/objects exists
-    mkdir(shard_dir, 0755);
+    // Ensure base directories exist
+    mkdir(PES_DIR, 0755);
+    mkdir(OBJECTS_DIR, 0755);
+    
+    // Create shard directory (e.g., .pes/objects/a1/)
+    if (mkdir(shard_dir, 0755) != 0 && errno != EEXIST) {
+        perror("mkdir shard_dir");
+        free(full_obj);
+        return -1;
+    }
 
     snprintf(temp_path, sizeof(temp_path), "%s.tmp", path);
     int fd = open(temp_path, O_CREAT | O_WRONLY | O_TRUNC, 0644);
