@@ -121,12 +121,12 @@ int index_status(const Index *index) {
     return 0;
 }
 
-// ─── TODO: Implement these (RE-IMPLEMENTED) ──────────────────────────────────
+// ─── IMPLEMENTATION ─────────────────────────────────────────────────────────
 
 int index_load(Index *index) {
     index->count = 0;
     FILE *f = fopen(INDEX_FILE, "r");
-    if (!f) return 0;
+    if (!f) return 0; // File not found is okay, index starts empty
 
     char line[1024];
     while (fgets(line, sizeof(line), f) && index->count < MAX_INDEX_ENTRIES) {
@@ -146,24 +146,39 @@ static int compare_index_entries(const void *a, const void *b) {
 }
 
 int index_save(const Index *index) {
-    Index sorted = *index;
-    qsort(sorted.entries, sorted.count, sizeof(IndexEntry), compare_index_entries);
+    // Sort entries by path to ensure deterministic output
+    // We allocate on the heap to avoid stack overflow for large Index structs
+    Index *sorted = malloc(sizeof(Index));
+    if (!sorted) return -1;
+    memcpy(sorted, index, sizeof(Index));
+    
+    qsort(sorted->entries, sorted->count, sizeof(IndexEntry), compare_index_entries);
 
     char tmp[512];
     snprintf(tmp, sizeof(tmp), "%s.tmp", INDEX_FILE);
     FILE *f = fopen(tmp, "w");
-    if (!f) return -1;
+    if (!f) {
+        free(sorted);
+        return -1;
+    }
 
-    for (int i = 0; i < sorted.count; i++) {
-        IndexEntry *e = &sorted.entries[i];
+    for (int i = 0; i < sorted->count; i++) {
+        IndexEntry *e = &sorted->entries[i];
         char hex[HASH_HEX_SIZE + 1];
         hash_to_hex(&e->hash, hex);
         fprintf(f, "%o %s %" PRIu64 " %u %s\n", e->mode, hex, e->mtime_sec, e->size, e->path);
     }
+
     fflush(f);
     fsync(fileno(f));
     fclose(f);
-    return rename(tmp, INDEX_FILE);
+    free(sorted);
+
+    if (rename(tmp, INDEX_FILE) != 0) {
+        unlink(tmp);
+        return -1;
+    }
+    return 0;
 }
 
 int index_add(Index *index, const char *path) {
@@ -171,6 +186,7 @@ int index_add(Index *index, const char *path) {
     if (stat(path, &st) != 0) return -1;
     if (!S_ISREG(st.st_mode)) return -1;
 
+    // Read the file content
     FILE *f = fopen(path, "rb");
     if (!f) return -1;
     void *data = malloc(st.st_size);
@@ -180,16 +196,23 @@ int index_add(Index *index, const char *path) {
     }
     fclose(f);
 
+    // Write as a blob and get its hash
     ObjectID bid;
-    if (object_write(OBJ_BLOB, data, st.st_size, &bid) != 0) { free(data); return -1; }
+    if (object_write(OBJ_BLOB, data, st.st_size, &bid) != 0) {
+        free(data);
+        return -1;
+    }
     free(data);
 
+    // Update or add index entry
     IndexEntry *e = index_find(index, path);
     if (!e) {
         if (index->count >= MAX_INDEX_ENTRIES) return -1;
         e = &index->entries[index->count++];
-        strcpy(e->path, path);
+        strncpy(e->path, path, sizeof(e->path) - 1);
+        e->path[sizeof(e->path) - 1] = '\0';
     }
+
     e->mode = get_file_mode(path);
     e->hash = bid;
     e->mtime_sec = (uint64_t)st.st_mtime;
